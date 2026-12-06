@@ -11,6 +11,9 @@ const BASE_URL = "https://api.anthropic.com";
 const BETA_HEADER = "oauth-2025-04-20";
 const USER_AGENT = "claude-code/2.1.0";
 
+/** Plan label for Max accounts on the 20x tier, which have no five-hour limit. */
+export const ULTRA_PLAN = "Ultra";
+
 interface ApiUsageWindow {
   utilization?: number | null;
   used_percentage?: number | null;
@@ -50,9 +53,14 @@ interface UsageApiResponse {
   limits?: ApiLimitEntry[] | null;
 }
 
+interface ProfileTierFields {
+  rate_limit_tier?: string | null;
+  seat_tier?: string | null;
+}
+
 interface ProfileApiResponse {
-  account?: { email?: string | null } | null;
-  organization?: { organization_type?: string | null } | null;
+  account?: ({ email?: string | null } & ProfileTierFields) | null;
+  organization?: ({ organization_type?: string | null } & ProfileTierFields) | null;
   email?: string | null;
 }
 
@@ -120,14 +128,27 @@ function mapUsageResponse(raw: UsageApiResponse): OAuthUsageResponse {
   };
 }
 
-function resolveOrgPlan(orgType: string | null | undefined): string | null {
-  switch (orgType) {
+function resolveTeamPlan(seatTier: string | null | undefined): string {
+  switch (seatTier) {
+    case "team_tier_1":
+      return "Team Premium";
+    case "team_standard":
+      return "Team Standard";
+    default:
+      return "Team";
+  }
+}
+
+function resolveOrgPlan(data: ProfileApiResponse): string | null {
+  const rateLimitTier = data.organization?.rate_limit_tier ?? data.account?.rate_limit_tier;
+  const seatTier = data.organization?.seat_tier ?? data.account?.seat_tier;
+  switch (data.organization?.organization_type) {
     case "claude_max":
-      return "Max";
+      return rateLimitTier === "default_claude_max_20x" ? ULTRA_PLAN : "Max";
     case "claude_pro":
       return "Pro";
     case "claude_team":
-      return "Team";
+      return resolveTeamPlan(seatTier);
     case "claude_enterprise":
       return "Enterprise";
     default:
@@ -204,7 +225,7 @@ export async function fetchOAuthProfile(
         : null;
   if (!email) return null;
 
-  const plan = resolveOrgPlan(data.organization?.organization_type);
+  const plan = resolveOrgPlan(data);
 
   return { email, plan };
 }

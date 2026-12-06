@@ -204,6 +204,70 @@ describe("fetchOAuthProfile", () => {
     expect(result).toEqual({ email: "user@example.com", plan: "Team" });
   });
 
+  it("maps claude_max with 20x rate_limit_tier to Ultra", async () => {
+    const fetcher = mockFetch(200, {
+      account: { email: "user@example.com" },
+      organization: {
+        organization_type: "claude_max",
+        rate_limit_tier: "default_claude_max_20x",
+      },
+    });
+
+    const result = await fetchOAuthProfile("tok", fetcher, signal);
+    expect(result).toEqual({ email: "user@example.com", plan: "Ultra" });
+  });
+
+  it("keeps Max for claude_max with 5x rate_limit_tier", async () => {
+    const fetcher = mockFetch(200, {
+      account: { email: "user@example.com" },
+      organization: {
+        organization_type: "claude_max",
+        rate_limit_tier: "default_claude_max_5x",
+      },
+    });
+
+    const result = await fetchOAuthProfile("tok", fetcher, signal);
+    expect(result).toEqual({ email: "user@example.com", plan: "Max" });
+  });
+
+  it("falls back to account rate_limit_tier when organization lacks it", async () => {
+    const fetcher = mockFetch(200, {
+      account: { email: "user@example.com", rate_limit_tier: "default_claude_max_20x" },
+      organization: { organization_type: "claude_max" },
+    });
+
+    const result = await fetchOAuthProfile("tok", fetcher, signal);
+    expect(result).toEqual({ email: "user@example.com", plan: "Ultra" });
+  });
+
+  it("maps claude_team with team_tier_1 seat_tier to Team Premium", async () => {
+    const fetcher = mockFetch(200, {
+      account: { email: "user@example.com" },
+      organization: {
+        organization_type: "claude_team",
+        rate_limit_tier: "default_claude_max_5x",
+        seat_tier: "team_tier_1",
+      },
+    });
+
+    const result = await fetchOAuthProfile("tok", fetcher, signal);
+    expect(result).toEqual({ email: "user@example.com", plan: "Team Premium" });
+  });
+
+  it("maps claude_team with team_standard seat_tier to Team Standard", async () => {
+    const fetcher = mockFetch(200, {
+      account: { email: "user@example.com" },
+      organization: {
+        organization_type: "claude_team",
+        rate_limit_tier: "default_raven",
+        seat_tier: "team_standard",
+      },
+    });
+
+    const result = await fetchOAuthProfile("tok", fetcher, signal);
+    expect(result).toEqual({ email: "user@example.com", plan: "Team Standard" });
+  });
+
   it("maps claude_enterprise organization_type to Enterprise", async () => {
     const fetcher = mockFetch(200, {
       account: { email: "user@example.com" },

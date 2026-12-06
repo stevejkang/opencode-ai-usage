@@ -563,6 +563,97 @@ describe("fetchUsage", () => {
     });
   });
 
+  describe("Ultra plan session hiding", () => {
+    const ULTRA_PROFILE = {
+      account: { email: "user@test.com" },
+      organization: {
+        organization_type: "claude_max",
+        rate_limit_tier: "default_claude_max_20x",
+      },
+    };
+
+    function ultraFetch(usage: unknown, profile: unknown = ULTRA_PROFILE) {
+      return vi.fn().mockImplementation((url: string) => {
+        const body = String(url).includes("/usage") ? usage : profile;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: () => Promise.resolve(body),
+        });
+      });
+    }
+
+    const zeroSessionUsage = {
+      five_hour: { utilization: 0, resets_at: "2025-01-15T12:00:00Z" },
+      seven_day: { utilization: 11, resets_at: "2025-01-20T00:00:00Z" },
+    };
+
+    it("hides Session when five_hour is null", async () => {
+      vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "tok_env");
+      const deps = makeDeps({
+        fetch: ultraFetch({
+          five_hour: null,
+          seven_day: { utilization: 11, resets_at: "2025-01-20T00:00:00Z" },
+        }),
+      });
+      const result = await fetchUsage(deps, signal);
+
+      expect(result.profile?.plan).toBe("Ultra");
+      expect(result.windows.map((w) => w.label)).toEqual(["Weekly"]);
+    });
+
+    it("hides Session when five_hour reports 0% with a rolling reset", async () => {
+      vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "tok_env");
+      const deps = makeDeps({ fetch: ultraFetch(zeroSessionUsage) });
+      const result = await fetchUsage(deps, signal);
+
+      expect(result.windows.map((w) => w.label)).toEqual(["Weekly"]);
+    });
+
+    it("hides Session from limits entries", async () => {
+      vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "tok_env");
+      const deps = makeDeps({
+        fetch: ultraFetch({
+          ...zeroSessionUsage,
+          limits: [
+            {
+              kind: "session",
+              percent: 0,
+              resets_at: "2025-01-15T12:00:00Z",
+              scope: null,
+            },
+            {
+              kind: "weekly_all",
+              percent: 11,
+              resets_at: "2025-01-20T00:00:00Z",
+              scope: null,
+            },
+          ],
+        }),
+      });
+      const result = await fetchUsage(deps, signal);
+
+      expect(result.windows.map((w) => w.label)).toEqual(["Weekly"]);
+    });
+
+    it("keeps Session for Max 5x", async () => {
+      vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "tok_env");
+      const deps = makeDeps({
+        fetch: ultraFetch(zeroSessionUsage, {
+          account: { email: "user@test.com" },
+          organization: {
+            organization_type: "claude_max",
+            rate_limit_tier: "default_claude_max_5x",
+          },
+        }),
+      });
+      const result = await fetchUsage(deps, signal);
+
+      expect(result.windows.map((w) => w.label)).toEqual(["Session", "Weekly"]);
+    });
+  });
+
   describe("limits-present normalization", () => {
     function limitsUsageFetch(limits: unknown[]): typeof globalThis.fetch {
       return vi.fn().mockImplementation((url: string) => {

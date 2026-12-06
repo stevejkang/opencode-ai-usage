@@ -7,7 +7,7 @@ import {
   readKeychainCredentials,
   isTokenExpired,
 } from "./keychain";
-import { fetchOAuthUsage, fetchOAuthProfile } from "./oauth-client";
+import { fetchOAuthUsage, fetchOAuthProfile, ULTRA_PLAN } from "./oauth-client";
 import type {
   OAuthUsageResponse,
   ClaudeExtras,
@@ -89,11 +89,13 @@ function normalizeFromWindowKeys(response: OAuthUsageResponse): UsageWindow[] {
   return windows;
 }
 
-function normalizeWindows(response: OAuthUsageResponse): UsageWindow[] {
-  if (response.limits && response.limits.length > 0) {
-    return normalizeFromLimits(response.limits);
-  }
-  return normalizeFromWindowKeys(response);
+function normalizeWindows(response: OAuthUsageResponse, plan: string | null): UsageWindow[] {
+  const windows =
+    response.limits && response.limits.length > 0
+      ? normalizeFromLimits(response.limits)
+      : normalizeFromWindowKeys(response);
+  if (plan !== ULTRA_PLAN) return windows;
+  return windows.filter((w) => w.label !== WINDOW_LABEL_MAP.fiveHour);
 }
 
 function buildExtras(response: OAuthUsageResponse): ClaudeExtras {
@@ -299,7 +301,7 @@ function buildResult(
 ): FetchResult<ClaudeExtras> {
   return {
     accountKey: profile?.email ?? null,
-    windows: normalizeWindows(usage),
+    windows: normalizeWindows(usage, profile?.plan ?? null),
     profile: profile ? { email: profile.email, plan: profile.plan } : null,
     extras: buildExtras(usage),
     ...(profile ? {} : { profileUnavailable: "profile-request-failed" }),
